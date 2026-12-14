@@ -81442,7 +81442,11 @@ async function enterRoom(code){
   if(NET!==N)return;
   N.seats=normSeats(s.val());
   const mine=Object.keys(N.seats).find(i=>N.seats[i].uid===N.uid);const ms=mine===undefined?-1:+mine;
-  if(ms!==N.seat){N.seat=ms;setOn()}
+  if(ms!==N.seat){
+   if(N.seat>=0){try{ref.child('seats/'+N.seat+'/on').onDisconnect().cancel()}catch(e){}}
+   // lo sacaron de la sala de espera
+   if(N.seat>=0&&ms<0&&!S&&N.live){N.seat=-1;leaveNet();openSetup();toast('Te sacaron de la sala','Pide el código otra vez para volver');return}
+   N.seat=ms;setOn()}
   for(let i=0;i<4;i++){const x=N.seats[i];
    if(x&&x.type==='human'&&x.on===false){if(!N.offSince[i]){N.offSince[i]=Date.now();setTimeout(()=>{if(NET===N&&S){ui();kick()}},15200)}}
    else delete N.offSince[i]}
@@ -81520,17 +81524,17 @@ function lobbyUI(){
  if(!NET)return;const s=NET.seats,lead=NET.lead();
  $('#lbCode').textContent=NET.code;
  $('#lbSeats').innerHTML=COL.map((c,i)=>{const x=s[i];
-  let who=x?(x.type==='cpu'?'Compu':esc(x.name||c.name)+(x.uid===NET.uid?'<small>(tú)</small>':x.on===false?'<small>(desconectado)</small>':'')):'<span style="color:var(--mut)">Libre</span>';
-  const ctl=lead&&(!x||x.type==='cpu')?`<div class="seg"><button data-s="${i}" data-v="free" aria-pressed="${!x}">Libre</button><button data-s="${i}" data-v="cpu" aria-pressed="${!!x}">Compu</button></div>`
-   :lead&&x&&x.type==='human'&&x.uid!==NET.uid&&x.on===false?`<div class="seg"><button data-s="${i}" data-v="kick">Quitar</button></div>`:'';
+  let who=x?(x.type==='cpu'?'Compu':esc(x.name||c.name)+(x.uid===NET.uid?'<small>(tú)</small>':x.on===false?'<small>(desconectado)</small>':'')):'<span style="color:var(--mut)">Vacío (no juega)</span>';
+  const ctl=lead&&(!x||x.type==='cpu')?`<div class="seg"><button data-s="${i}" data-v="free" aria-pressed="${!x}">Vacío</button><button data-s="${i}" data-v="cpu" aria-pressed="${!!x}">Compu</button></div>`
+   :lead&&x&&x.type==='human'&&x.uid!==NET.uid?`<div class="seg"><button data-s="${i}" data-v="kick">Quitar</button></div>`:'';
   return `<div class="lseat" style="--c:${c.hex}"><span class="dot"></span><b>${who}</b>${ctl}</div>`}).join('');
  const n=Object.keys(s).length;
  $('#lbGo').hidden=!lead;
  $('#lbMsg').className='ok';
- $('#lbMsg').textContent=lead?(n<2?'Esperando que entre alguien… (o pon la compu)':`Listos ${n} jugadores. Toca Empezar cuando estén todos.`):'Esperando que el primero de la lista empiece…';
+ $('#lbMsg').textContent=lead?(n<2?'Esperando que entre alguien… (o pon la compu)':`Listos ${n} jugadores. Los colores vacíos no juegan. Toca Empezar cuando estén todos.`):'Esperando que el primero de la lista empiece…';
 }
 $('#lbSeats').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b||!NET)return;const r=NET.ref.child('seats/'+b.dataset.s);
- if(b.dataset.v==='kick')r.transaction(cur=>cur&&cur.type==='human'&&cur.on===false?null:undefined);
+ if(b.dataset.v==='kick')r.transaction(cur=>cur&&cur.type==='human'&&cur.uid!==NET.uid?null:undefined);
  else if(b.dataset.v==='cpu')r.transaction(cur=>cur&&cur.type==='human'?undefined:{type:'cpu'});else r.transaction(cur=>cur&&cur.type==='human'?undefined:null)});
 document.addEventListener('visibilitychange',()=>{if(NET&&NET.seat>=0)NET.ref.child('seats/'+NET.seat+'/vis').set(document.visibilityState!=='hidden')});
 $('#lbGo').onclick=()=>{ac();loadComer();netStart()};
