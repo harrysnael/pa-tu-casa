@@ -81252,33 +81252,34 @@ function wantMove(m){
  NET.send({t:'move',n:S.n,k:m.k,from:m.from,to:m.to});
 }
 async function applyRoll(d){
- S.n=(S.n||0)+1;S.phase='rolling';ui();
- await spinDie(d);S.die=d;
+ const S0=S;S.n=(S.n||0)+1;S.phase='rolling';ui();
+ await spinDie(d);if(S!==S0)return;S.die=d;  // (si salió de la sala mientras rodaba el dado, no sigue)
  const p=S.turn,P=S.pl[p],ms=moves(p,d);
  if(d===6){sfx.six();toast(`¡${P.name} sacó 6!`,ms.length?'Mueve y tira otra vez':'No hay jugada, pero tira otra vez')}
- if(!ms.length){if(d!==6){sfx.no();toast('No hay jugada',`${P.name} sacó ${d}`)}await wait(spd(1100));nextTurn(d===6);return}
+ if(!ms.length){if(d!==6){sfx.no();toast('No hay jugada',`${P.name} sacó ${d}`)}await wait(spd(1100));if(S!==S0)return;nextTurn(d===6);return}
  S.ms=ms;S.phase='move';ui();
- if(isCpu(p)){if(iCtl(p)&&!FF){await wait(spd(600));await cpuMove()}}
- else if(iCtl(p)&&opts.auto&&ms.length===1&&!FF){await wait(spd(350));await wantMove(ms[0])}
+ if(isCpu(p)){if(iCtl(p)&&!FF){await wait(spd(600));if(S!==S0)return;await cpuMove()}}
+ else if(iCtl(p)&&opts.auto&&ms.length===1&&!FF){await wait(spd(350));if(S!==S0)return;await wantMove(ms[0])}
 }
 async function doMove(m){
  if(!S||S.phase!=='move')return;
- S.phase='anim';S.ms=null;ui();
+ const S0=S;S.phase='anim';S.ms=null;ui();
  const p=S.turn,P=S.pl[p],el=pegEl(p,m.k);
  let cur=pegXY(p,m.k,m.from);
  const path=[];if(m.from<0)path.push(0);else for(let x=m.from+1;x<=m.to;x++)path.push(x);
  if(m.from<0)sfx.out();
- for(let i=0;i<path.length;i++){const nx=pegXY(p,m.k,path[i]);if(m.from>=0)sfx.hop(i);await hop(el,cur,nx,spd(m.from<0?380:175),m.from<0?1.1:.45);cur=nx}
+ for(let i=0;i<path.length;i++){const nx=pegXY(p,m.k,path[i]);if(m.from>=0)sfx.hop(i);await hop(el,cur,nx,spd(m.from<0?380:175),m.from<0?1.1:.45);if(S!==S0)return;cur=nx}
  P.pegs[m.k]=m.to;
- if(m.cap){const V=S.pl[m.cap.p];V.pegs[m.cap.k]=-1;sfx.cap();buzz([60,40,90]);toast(`¡Pa' tu casa, ${V.name}!`,`${P.name} se lo comió`);const ve=pegEl(m.cap.p,m.cap.k);await hop(ve,cur,hXY(m.cap.p,m.cap.k),spd(700),2.4)}
+ if(m.cap){const V=S.pl[m.cap.p];V.pegs[m.cap.k]=-1;sfx.cap();buzz([60,40,90]);toast(`¡Pa' tu casa, ${V.name}!`,`${P.name} se lo comió`);const ve=pegEl(m.cap.p,m.cap.k);await hop(ve,cur,hXY(m.cap.p,m.cap.k),spd(700),2.4);if(S!==S0)return}
  if(m.to>=FIN&&m.from<FIN){sfx.fin();buzz(30)}
  if(P.pegs.every(x=>x>=FIN)){
   S.places++;P.place=S.places;
   const left=alive();
-  if(left.length<=1){if(left[0]){S.places++;left[0].place=S.places}S.phase='over';save();ui();showWin(true);return}
+  if(left.length<=1){if(left[0]){S.places++;left[0].place=S.places}S.phase='over';save();ui();if(NET&&!FF)NET.ref.child('over').set(true);showWin(true);return}
   if(P.place===1){sfx.win();buzz([80,60,80,60,200]);confetti();toast(`¡Ganó ${P.name}!`,'Siguen jugando por los otros lugares');save();ui();await wait(spd(2200))}
   else{sfx.fin();toast(`¡${P.name} terminó!`,`${P.place}° lugar`);await wait(spd(1300))}
  }
+ if(S!==S0)return;
  nextTurn(S.die===6);
 }
 function nextTurn(again){
@@ -81386,6 +81387,7 @@ function fb(){
 const myUid=load('ptc-uid')||(()=>{const u=Math.random().toString(36).slice(2,12);store('ptc-uid',u);return u})();
 const LET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const genCode=()=>Array.from({length:4},()=>LET[Math.floor(Math.random()*LET.length)]).join('');
+const evKey=i=>'e'+String(i).padStart(6,'0');
 const normSeats=v=>{const o={};for(let i=0;i<4;i++)if(v&&v[i]&&v[i].type)o[i]=v[i];return o};
 const cleanCode=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
 const myName=()=>($('#netName').value||'').trim().slice(0,14);
@@ -81402,7 +81404,8 @@ async function createRoom(){
 async function joinRoom(code){
  const db=await fb(),ref=db.ref('salas/'+code);
  const at=await ref.child('at').once('value');if(!at.exists())throw 'Esa sala no existe. Revisa el código.';
- const started=!!(await ref.child('started').once('value')).val();
+ const [st,ov]=await Promise.all([ref.child('started').once('value'),ref.child('over').once('value')]);
+ const started=!!st.val()&&!ov.val(); // si la partida ya terminó, se puede entrar para la próxima
  // si ya tenía asiento (volvió a entrar), sigue con el mismo color
  const now=normSeats((await ref.child('seats').once('value')).val());
  for(let i=0;i<4;i++)if(now[i]&&now[i].uid===myUid){if(myName())await ref.child('seats/'+i+'/name').set(myName());return enterRoom(code)}
@@ -81420,13 +81423,20 @@ async function enterRoom(code){
  const db=await fb();
  leaveNet();
  const ref=db.ref('salas/'+code),offs=[];
- const N=NET={code,ref,uid:myUid,seats:{},offSince:{},pend:null,q:Promise.resolve(),seat:-1,live:false,
-  send:ev=>ref.child('events').push(ev),
-  gone(p){const s=N.seats[p];return !!(S&&S.pl[p]&&S.pl[p].type==='human'&&(!s||s.on===false)&&(!s||(N.offSince[p]&&Date.now()-N.offSince[p]>15000)))},
-  lead(){for(let i=0;i<4;i++){const s=N.seats[i];if(s&&s.type==='human'&&s.on!==false&&!(S&&N.gone(i)))return s.uid===N.uid}return false},
+ const N=NET={code,ref,uid:myUid,seats:{},offSince:{},pend:null,g:0,q:Promise.resolve(),seat:-1,live:false,recv:0,buf:{},
+  // cada jugada va en su número de fila (e000000, e000001…); si dos mandan a la vez, solo entra una y todos ven lo mismo
+  send:ev=>ref.child('events/'+evKey(N.recv)).transaction(c=>c===null?ev:undefined,null,false)
+   .then(r=>{if(!r.committed&&NET===N){N.pend=null;if(S&&N.live){ui();kick()}}}).catch(()=>{if(NET===N){N.pend=null;if(S&&N.live){ui();kick()}}}),
+  // se fue: salió a propósito, o lleva más de 15 s sin internet
+  gone(p){if(!(S&&S.pl[p]&&S.pl[p].type==='human'))return false;const s=N.seats[p];if(!s||s.left)return true;return s.on===false&&!!N.offSince[p]&&Date.now()-N.offSince[p]>15000},
+  // el que mueve la compu: el primero conectado con la app abierta (si todos la tienen escondida, el primero conectado)
+  lead(){const ok=(s,i)=>s&&s.type==='human'&&s.on!==false&&!s.left&&!(S&&N.gone(i));
+   for(let i=0;i<4;i++){const s=N.seats[i];if(ok(s,i)&&s.vis!==false)return s.uid===N.uid}
+   for(let i=0;i<4;i++){const s=N.seats[i];if(ok(s,i))return s.uid===N.uid}return false},
   offs};
  store('ptc-net',{code});
- const setOn=()=>{if(N.seat<0||NET!==N)return;const r=ref.child('seats/'+N.seat+'/on');r.onDisconnect().set(false);r.set(true)};
+ if(location.search)try{history.replaceState(null,'',location.pathname)}catch(e){} // quita ?sala= del link
+ const setOn=()=>{if(N.seat<0||NET!==N)return;const r=ref.child('seats/'+N.seat);r.child('on').onDisconnect().set(false);r.update({on:true,left:null,vis:document.visibilityState!=='hidden'})};
  const seatsRef=ref.child('seats');
  const onSeats=seatsRef.on('value',s=>{
   if(NET!==N)return;
@@ -81443,7 +81453,7 @@ async function enterRoom(code){
  // ponerse al día con lo que ya pasó, sin animaciones
  S=null;pegGroup.clear();clearHL();
  const evs=await ref.child('events').once('value');if(NET!==N)return;
- let lastKey=null;const list=[];evs.forEach(c=>{lastKey=c.key;list.push(c.val())});
+ let lastKey=null;const list=[];evs.forEach(c=>{lastKey=c.key;list.push(c.val())});N.recv=list.length;
  FF=true;try{for(const ev of list)await applyEv(ev)}finally{FF=false}
  if(NET!==N)return;
  N.live=true;
@@ -81451,7 +81461,11 @@ async function enterRoom(code){
  if(S){['lobby'].forEach(id=>$('#'+id).classList.remove('open'));buildPegs();ui();spin=false;goTo(homeAz(),.62,fitD);if(S.phase==='over')showWin(true);else kick()}
  else{lobbyUI();open('lobby')}
  let q=ref.child('events').orderByKey();if(lastKey)q=q.startAfter(lastKey);
- const onEv=q.on('child_added',c=>{if(NET!==N)return;N.q=N.q.then(()=>NET===N&&applyEv(c.val())).catch(e=>console.error(e))});
+ const onEv=q.on('child_added',c=>{
+  if(NET!==N)return;const i=parseInt(String(c.key).slice(1),10);if(!(i>=N.recv))return;
+  N.buf[i]=c.val();
+  while(N.buf[N.recv]!==undefined){const ev=N.buf[N.recv];delete N.buf[N.recv];N.recv++;N.q=N.q.then(()=>NET===N&&applyEv(ev)).catch(e=>console.error(e))}
+ });
  offs.push(()=>q.off('child_added',onEv));
 }
 async function applyEv(ev){
@@ -81465,6 +81479,8 @@ async function applyEv(ev){
  }
 }
 function startNet(ev){
+ // si dos tocaron "Jugar otra vez" a la vez, solo cuenta la primera
+ if(NET){if(ev.g&&ev.g<=NET.g)return;NET.g=ev.g||NET.g+1}
  clearTimeout(cpuT);clearHL();
  S={pl:[0,1,2,3].map(i=>{const q=(ev.pl&&ev.pl[i])||{type:'off'};return{type:q.type,uid:q.uid||'',name:q.name||COL[i].name,pegs:[-1,-1,-1,-1],place:0}}),turn:ev.turn,phase:'roll',die:0,places:0,ms:null,n:0,exact:!!ev.exact};
  if(NET)NET.pend=null;
@@ -81474,16 +81490,27 @@ function startNet(ev){
  toast(`Empieza ${S.pl[S.turn].name}`,'Cada uno juega desde su celular');kick();
 }
 function netStart(){
- if(!NET)return;const s=NET.seats;
- const pl=[0,1,2,3].map(i=>{const x=s[i];if(!x)return{type:'off'};return x.type==='cpu'?{type:'cpu',name:COL[i].name}:{type:'human',uid:x.uid,name:x.name||COL[i].name}});
+ if(!NET||(S&&S.phase!=='over'))return;const s=NET.seats;
+ const pl=[0,1,2,3].map(i=>{const x=s[i];if(!x||x.left)return{type:'off'};return x.type==='cpu'?{type:'cpu',name:COL[i].name}:{type:'human',uid:x.uid,name:x.name||COL[i].name}});
  const act=[0,1,2,3].filter(i=>pl[i].type!=='off');
- if(act.length<2){$('#lbMsg').className='';$('#lbMsg').textContent='Tienen que jugar por lo menos 2. Espera a otro o pon la compu.';return}
- NET.ref.child('started').set(true);
- NET.send({t:'start',pl,turn:act[Math.floor(Math.random()*act.length)],exact:!!opts.exact,at:Date.now()});
+ if(act.length<2){const msg='Tienen que jugar por lo menos 2. Espera a otro o pon la compu.';if(S){toast('Faltan jugadores',msg);showWin(true)}else{$('#lbMsg').className='';$('#lbMsg').textContent=msg}return}
+ NET.ref.update({started:true,over:null});
+ NET.send({t:'start',g:NET.g+1,pl,turn:act[Math.floor(Math.random()*act.length)],exact:!!opts.exact});
 }
 function leaveNet(){
  if(!NET)return;const N=NET;NET=null;store('ptc-net',null);
- try{N.offs.forEach(f=>f());if(N.seat>=0){const sr=N.ref.child('seats/'+N.seat);sr.child('on').onDisconnect().cancel();if(S)sr.child('on').set(false);else sr.remove()}}catch(e){}
+ try{
+  N.offs.forEach(f=>f());
+  if(N.seat>=0){
+   const sr=N.ref.child('seats/'+N.seat);sr.child('on').onDisconnect().cancel();
+   const midGame=S&&S.phase!=='over';
+   // ¿queda alguien más conectado?
+   const others=Object.keys(N.seats).some(i=>+i!==N.seat&&N.seats[i].type==='human'&&N.seats[i].on!==false&&!N.seats[i].left);
+   if(midGame)sr.update({on:false,left:true}).then(()=>{if(!others)N.ref.remove()});  // la compu juega por él; si era el último, se borra la sala
+   else if(others)sr.remove();                       // en la sala de espera o al final: suelta su color
+   else N.ref.remove();                              // era el último: se borra la sala para no llenar la base
+  }
+ }catch(e){}
  clearTimeout(cpuT);S=null;pegGroup.clear();clearHL();$('#rollBtn').disabled=true;$('#chips').innerHTML='';
  $('#who').textContent="Pa' tu casa";$('#hint').textContent='Escoge los jugadores';
  document.documentElement.style.removeProperty('--cur');document.documentElement.style.removeProperty('--curInk');
@@ -81494,7 +81521,8 @@ function lobbyUI(){
  $('#lbCode').textContent=NET.code;
  $('#lbSeats').innerHTML=COL.map((c,i)=>{const x=s[i];
   let who=x?(x.type==='cpu'?'Compu':esc(x.name||c.name)+(x.uid===NET.uid?'<small>(tú)</small>':x.on===false?'<small>(desconectado)</small>':'')):'<span style="color:var(--mut)">Libre</span>';
-  const ctl=lead&&(!x||x.type==='cpu')?`<div class="seg"><button data-s="${i}" data-v="free" aria-pressed="${!x}">Libre</button><button data-s="${i}" data-v="cpu" aria-pressed="${!!x}">Compu</button></div>`:'';
+  const ctl=lead&&(!x||x.type==='cpu')?`<div class="seg"><button data-s="${i}" data-v="free" aria-pressed="${!x}">Libre</button><button data-s="${i}" data-v="cpu" aria-pressed="${!!x}">Compu</button></div>`
+   :lead&&x&&x.type==='human'&&x.uid!==NET.uid&&x.on===false?`<div class="seg"><button data-s="${i}" data-v="kick">Quitar</button></div>`:'';
   return `<div class="lseat" style="--c:${c.hex}"><span class="dot"></span><b>${who}</b>${ctl}</div>`}).join('');
  const n=Object.keys(s).length;
  $('#lbGo').hidden=!lead;
@@ -81502,7 +81530,9 @@ function lobbyUI(){
  $('#lbMsg').textContent=lead?(n<2?'Esperando que entre alguien… (o pon la compu)':`Listos ${n} jugadores. Toca Empezar cuando estén todos.`):'Esperando que el primero de la lista empiece…';
 }
 $('#lbSeats').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b||!NET)return;const r=NET.ref.child('seats/'+b.dataset.s);
- if(b.dataset.v==='cpu')r.transaction(cur=>cur&&cur.type==='human'?undefined:{type:'cpu'});else r.transaction(cur=>cur&&cur.type==='human'?undefined:null)});
+ if(b.dataset.v==='kick')r.transaction(cur=>cur&&cur.type==='human'&&cur.on===false?null:undefined);
+ else if(b.dataset.v==='cpu')r.transaction(cur=>cur&&cur.type==='human'?undefined:{type:'cpu'});else r.transaction(cur=>cur&&cur.type==='human'?undefined:null)});
+document.addEventListener('visibilitychange',()=>{if(NET&&NET.seat>=0)NET.ref.child('seats/'+NET.seat+'/vis').set(document.visibilityState!=='hidden')});
 $('#lbGo').onclick=()=>{ac();loadComer();netStart()};
 $('#lbExit').onclick=()=>{leaveNet();openSetup()};
 $('#share').onclick=async()=>{if(!NET)return;const url=location.origin+location.pathname+'?sala='+NET.code,text=`¡Vamos a jugar Pa' tu casa! Entra con el código ${NET.code}`;
