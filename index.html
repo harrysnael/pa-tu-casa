@@ -142,9 +142,6 @@ footer{display:flex;flex-direction:column;gap:10px;align-items:stretch;max-width
   <div class="hero"><div class="pieces" aria-hidden="true"><i style="--c:#f0b72a"></i><i style="--c:#3a86f0"></i><i style="--c:#e5483d"></i><i style="--c:#36b04f"></i></div><h1 class="disp">Pa' tu casa</h1>
   <p class="sub">Lleva tus 4 fichas a la meta. Si caes encima de otra, ¡pa' su casa!</p></div>
   <div id="seats"></div>
-  <div class="opt"><span>Número exacto para entrar a la meta<small>Para meter la ficha tiene que salirte el número justo</small></span><button class="sw" id="oExact" aria-pressed="true" aria-label="Número exacto"></button></div>
-  <div class="opt"><span>Mover solo si hay una sola jugada<small>El juego mueve la ficha por ti cuando no hay que escoger</small></span><button class="sw" id="oAuto" aria-pressed="true" aria-label="Mover solo"></button></div>
-  <div class="opt"><span>Juego rápido<small>Todo se mueve el doble de rápido</small></span><button class="sw" id="oFast" aria-pressed="false" aria-label="Juego rápido"></button></div>
   <p id="err" role="alert"></p>
   <div class="row">
    <button class="big disp" id="go" style="--cur:#ff6a1a;--curInk:#1a0a00">¡A jugar!</button>
@@ -189,7 +186,6 @@ footer{display:flex;flex-direction:column;gap:10px;align-items:stretch;max-width
   <h2 class="disp">Menú</h2>
   <div class="opt"><span>Sonido</span><button class="sw" id="oSound" aria-pressed="true" aria-label="Sonido"></button></div>
   <div class="opt"><span>Tablero de colores<small>Apágalo para el tablero oscuro</small></span><button class="sw" id="oColor" aria-pressed="true" aria-label="Tablero de colores"></button></div>
-  <div class="opt"><span>Juego rápido</span><button class="sw" id="oFast2" aria-pressed="false" aria-label="Juego rápido"></button></div>
   <div class="row">
    <button class="big disp" id="back" style="--cur:#36a94a;--curInk:#fff">Seguir jugando</button>
    <button class="ghost" id="rules2">Cómo se juega</button>
@@ -222,7 +218,8 @@ footer{display:flex;flex-direction:column;gap:10px;align-items:stretch;max-width
    <li>Si alguien está parado <b>en tu salida</b> y te sale 6, sacas tu ficha y te lo comes.</li>
    <li>Si estás <b>en la salida de otro</b>, cualquiera que caiga ahí te come.</li>
    <li>No puedes caer encima de una ficha tuya. Si no hay jugada, pierdes el turno.</li>
-   <li>Para entrar a la meta necesitas el <b>número exacto</b> (se puede quitar en las opciones).</li>
+   <li>Para entrar a la meta necesitas el <b>número exacto</b>. Si te pasas, esa ficha no se puede mover.</li>
+   <li>Tú escoges qué ficha mover: tócala. Las que puedes mover tienen un <b>aro rosado y una flecha</b> encima.</li>
    <li>Gana el primero que mete sus <b>4 fichas</b> en la meta.</li>
    <li>Arrastra el tablero con el dedo para <b>girarlo</b>; con dos dedos lo acercas.</li>
   </ol>
@@ -80966,10 +80963,11 @@ const pegXY=(p,k,pos)=>pos<0?hXY(p,k):pos<FIN?tXY(absOf(p,pos)):fXY(p,pos-FIN);
 
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let opts=Object.assign({exact:true,auto:true,fast:false,sound:true,colores:true},load('ptc-opts')||{});
+let opts=Object.assign({sound:true,colores:true},load('ptc-opts')||{});
+opts.exact=true;opts.auto=false;opts.fast=false; // siempre: número exacto, cada uno toca su ficha, velocidad normal
 let setup=Object.assign({types:['human','cpu','cpu','cpu'],names:['','','','']},load('ptc2-setup')||{});
 let S=null,cpuT=0,FF=false,NET=null;
-const spd=ms=>FF?0:(opts.fast?ms*.5:ms)*(window.ptc&&ptc.k||1);
+const spd=ms=>FF?0:ms*(window.ptc&&ptc.k||1);
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const rnd6=()=>{if(window.ptc&&ptc.dados&&ptc.dados.length)return ptc.dados.shift();try{const a=new Uint32Array(1);crypto.getRandomValues(a);return 1+a[0]%6}catch(e){return 1+Math.floor(Math.random()*6)}};
 
@@ -81107,9 +81105,9 @@ const E=(x,y,z)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z));
 const FACEQ={1:E(0,0,0),6:E(Math.PI,0,0),2:E(-Math.PI/2,0,0),5:E(Math.PI/2,0,0),3:E(0,0,Math.PI/2),4:E(0,0,-Math.PI/2)};
 die.quaternion.copy(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),.5).multiply(FACEQ[5]));
 buildBoard();
-let dieAnim=null;
+let dieAnim=null,dieWait=0; // dieWait: el dado tiembla mientras llega la tirada por internet
 function spinDie(n){
- sfx.roll();buzz(25);
+ dieWait=0;sfx.roll();buzz(25);
  const target=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.random()*Math.PI*2).multiply(FACEQ[n]);
  const axis=new T.Vector3(Math.random()-.5,.4,Math.random()-.5).normalize();
  const dur=spd(950),a0=Math.random()*Math.PI*2;
@@ -81134,8 +81132,18 @@ function setPeg(m,[x,y],lift){m.position.set(W(x),TOP-.03+(lift||0),W(y))}
 function hop(m,a,b,ms,h){if(document.hidden||ms<20){setPeg(m,b);return Promise.resolve()}return new Promise(res=>{const t0=performance.now();const f=t=>{const u=Math.min(1,(t-t0)/ms),e=u<.5?2*u*u:1-((-2*u+2)**2)/2,s=Math.sin(u*Math.PI);setPeg(m,[a[0]+(b[0]-a[0])*e,a[1]+(b[1]-a[1])*e],s*h);if(u<1)requestAnimationFrame(f);else{setPeg(m,b);res()}};requestAnimationFrame(f)})}
 let lit=[],dests=[];
 const destGeo=new T.TorusGeometry(.3,.045,8,40);destGeo.rotateX(Math.PI/2);
-function clearHL(){lit.forEach(m=>{m.material.emissiveIntensity=0;m.scale.setScalar(1)});lit=[];hlGroup.clear();dests=[]}
-function markPeg(m){if(m&&!lit.includes(m))lit.push(m)}
+function clearHL(){lit.forEach(m=>{m.material.emissiveIntensity=0;m.scale.setScalar(1)});lit=[];hlGroup.clear();dests=[];marks=[]}
+// ficha que se puede mover: brilla, aro rosado en el piso y flecha rosada que brinca encima (tocar el aro o la flecha también la mueve)
+const ringGeo=new T.TorusGeometry(.28,.065,10,40);ringGeo.rotateX(Math.PI/2);
+const arrowGeo=new T.ConeGeometry(.2,.42,4);arrowGeo.rotateX(Math.PI);
+const MARK=0xff2fd0; // fucsia: no es el color de ningún jugador y se ve sobre el tablero claro y el oscuro
+const markMat=new T.MeshBasicMaterial({color:MARK,transparent:true,opacity:1,depthTest:false});
+const arrowMat=new T.MeshBasicMaterial({color:MARK,depthTest:false});
+let marks=[];
+function markPeg(m){if(!m||lit.includes(m))return;lit.push(m);const pk=pegM[S.turn].indexOf(m);
+ const r=new T.Mesh(ringGeo,markMat);r.position.set(m.position.x,TOP+.02,m.position.z);r.renderOrder=5;r.userData.pk=pk;
+ const a=new T.Mesh(arrowGeo,arrowMat);a.position.set(m.position.x,TOP+.95,m.position.z);a.renderOrder=6;a.userData.pk=pk;
+ hlGroup.add(r,a);marks.push({r,a})}
 function addDest([x,y],hex,m){const d=new T.Mesh(destGeo,new T.MeshBasicMaterial({color:hex,transparent:true,opacity:.8}));d.userData.m=m;d.position.set(W(x),TOP+.09,W(y));hlGroup.add(d);dests.push(d)}
 
 /* cámara que gira 360 con el dedo */
@@ -81174,8 +81182,11 @@ function loop(t){
  else if(!dragging){az+=vaz;pol+=vpol;vaz*=.9;vpol*=.9;if(spin)az+=dt*.18}
  placeCam();
  const s=.5+.5*Math.sin(t/170);
- lit.forEach(m=>{m.material.emissiveIntensity=.25+.55*s;m.scale.set(1+.06*s,1+.14*s,1+.06*s)});
- dests.forEach(d=>{d.material.opacity=.35+.6*s;d.scale.setScalar(1+.12*s)});
+ lit.forEach(m=>{m.material.emissiveIntensity=.55+.75*s;m.scale.set(1+.08*s,1+.18*s,1+.08*s)});
+ marks.forEach(({r,a})=>{r.scale.setScalar(1+.35*s);a.position.y=TOP+.9+.18*s;a.rotation.y=t/400});
+ markMat.opacity=.55+.45*s;
+ dests.forEach(d=>{d.material.opacity=.5+.5*s;d.scale.setScalar(1+.15*s)});
+ if(dieWait&&!dieAnim){const w=(t-dieWait)/90;die.position.set(Math.sin(w*1.7)*.04,dieRest+Math.abs(Math.sin(w))*.12,Math.cos(w*1.3)*.04)}
  stepDie(t);
  renderer.render(scene,cam);
 }
@@ -81191,8 +81202,7 @@ function moves(p,d){
   else{
    to=pos+d;
    if(to>=FIN){
-    if(S.exact!==undefined?S.exact:opts.exact){if(to>LAST||P.pegs.includes(to))continue}
-    else if(to>LAST||P.pegs.includes(to)){let t=-1;for(let s=LAST;s>=FIN;s--){if(s>pos&&s<=to&&!P.pegs.includes(s)){t=s;break}}if(t<0)continue;to=t}
+    if(to>LAST||P.pegs.includes(to))continue; // número exacto para entrar a la meta
    }
   }
   let cap=null;
@@ -81243,7 +81253,11 @@ function cpuMove(){if(!S||S.phase!=='move'||!S.ms||!isCpu(S.turn)||!iCtl(S.turn)
 function wantRoll(){
  if(!S||S.phase!=='roll'||FF)return;
  if(!NET){if(anyOpen())return;return applyRoll(rnd6())}
- if(NET.pend===S.n)return;NET.pend=S.n;$('#rollBtn').disabled=true;NET.send({t:'roll',n:S.n,d:rnd6()});
+ if(NET.pend===S.n)return;NET.pend=S.n;$('#rollBtn').disabled=true;
+ if(myTurn())dieWait=performance.now(); // se mueve enseguida, para que se sepa que sí lo tocaste
+ const N=NET,n=S.n;N.send({t:'roll',n,d:rnd6()});
+ // si el internet se trabó y no llegó en 8 s, se puede tocar otra vez
+ setTimeout(()=>{if(NET===N&&N.pend===n&&S&&S.n===n&&S.phase==='roll'){N.pend=null;dieWait=0;die.position.set(0,dieRest,0);ui();kick()}},8000);
 }
 function wantMove(m){
  if(!S||S.phase!=='move'||FF)return;
@@ -81259,7 +81273,6 @@ async function applyRoll(d){
  if(!ms.length){if(d!==6){sfx.no();toast('No hay jugada',`${P.name} sacó ${d}`)}await wait(spd(1100));if(S!==S0)return;nextTurn(d===6);return}
  S.ms=ms;S.phase='move';ui();
  if(isCpu(p)){if(iCtl(p)&&!FF){await wait(spd(600));if(S!==S0)return;await cpuMove()}}
- else if(iCtl(p)&&opts.auto&&ms.length===1&&!FF){await wait(spd(350));if(S!==S0)return;await wantMove(ms[0])}
 }
 async function doMove(m){
  if(!S||S.phase!=='move')return;
@@ -81298,7 +81311,7 @@ function ui(){
  r.setProperty('--cur',c.hex);r.setProperty('--curInk',c.ink);
  const human=myTurn();
  $('#who').textContent=S.phase==='over'?'Fin del juego':human&&NET?'¡Te toca a ti!':`Le toca a ${P.name}`;
- $('#hint').textContent=S.phase==='over'?'¡Buen juego!':isCpu(S.turn)?(P.type==='cpu'?'La compu está jugando…':`${P.name} se fue: juega la compu`):!human?`Esperando a ${P.name}…`:S.phase==='roll'?'Toca el botón o el dado':S.phase==='move'?`Sacaste ${S.die}: escoge una ficha que brilla`:`Sacaste ${S.die||''}`;
+ $('#hint').textContent=S.phase==='over'?'¡Buen juego!':isCpu(S.turn)?(P.type==='cpu'?'La compu está jugando…':`${P.name} se fue: juega la compu`):!human?`Esperando a ${P.name}…`:S.phase==='roll'?'Toca el botón o el dado':S.phase==='move'?`Sacaste ${S.die}: toca una ficha con flecha`:`Sacaste ${S.die||''}`;
  $('#rollBtn').disabled=!(S.phase==='roll'&&human&&!(NET&&NET.pend===S.n));
  clearHL();
  if(S.phase==='move'&&human&&S.ms){S.ms.forEach(m=>{if(m.from<0){P.pegs.forEach((x,k)=>{if(x<0)markPeg(pegEl(S.turn,k))})}else markPeg(pegEl(S.turn,m.k));addDest(pegXY(S.turn,m.k,m.to),c.hex,m)})}
@@ -81310,7 +81323,7 @@ function tap(e){
  if(S.phase!=='move'||!myTurn()||!S.ms)return;
  for(const h of ray.intersectObjects([...pegGroup.children,...hlGroup.children],false)){const o=h.object;
   if(o.userData.m)return wantMove(o.userData.m);
-  const k=pegM[S.turn].indexOf(o);if(k<0)continue;
+  const k=o.userData.pk!==undefined?o.userData.pk:pegM[S.turn].indexOf(o);if(k<0)continue;
   const m=S.ms.find(m=>m.k===k)||(P.pegs[k]<0&&S.ms.find(m=>m.from<0));if(m)return wantMove(Object.assign({},m,{k}))}
  if(!q)return;
  let best=null,bd=80;
@@ -81354,8 +81367,8 @@ $('#rules1').onclick=()=>{rulesFrom='setup';$('#setup').classList.remove('open')
 $('#rules2').onclick=()=>{rulesFrom='menu';$('#menu').classList.remove('open');open('rules')};
 $('#rulesOk').onclick=()=>{$('#rules').classList.remove('open');if(rulesFrom)open(rulesFrom);else kick()};
 function sw(id,key,after){const b=$('#'+id);b.setAttribute('aria-pressed',opts[key]);b.onclick=()=>{opts[key]=!opts[key];store('ptc-opts',opts);syncSw();after&&after()}}
-function syncSw(){[['oColor','colores'],['oExact','exact'],['oAuto','auto'],['oFast','fast'],['oFast2','fast'],['oSound','sound']].forEach(([i,k])=>$('#'+i).setAttribute('aria-pressed',opts[k]))}
-sw('oExact','exact');sw('oAuto','auto');sw('oFast','fast');sw('oFast2','fast');sw('oColor','colores',buildBoard);sw('oSound','sound',()=>{if(opts.sound){tone(660,.12,'triangle',.15);loadComer()}});
+function syncSw(){[['oColor','colores'],['oSound','sound']].forEach(([i,k])=>$('#'+i).setAttribute('aria-pressed',opts[k]))}
+sw('oColor','colores',buildBoard);sw('oSound','sound',()=>{if(opts.sound){tone(660,.12,'triangle',.15);loadComer()}});
 
 /* ---------- escoger jugadores ---------- */
 const TYPES=[['human','Persona'],['cpu','Compu'],['off','No juega']];
@@ -81426,7 +81439,7 @@ async function enterRoom(code){
  const N=NET={code,ref,uid:myUid,seats:{},offSince:{},pend:null,g:0,q:Promise.resolve(),seat:-1,live:false,recv:0,buf:{},
   // cada jugada va en su número de fila (e000000, e000001…); si dos mandan a la vez, solo entra una y todos ven lo mismo
   send:ev=>ref.child('events/'+evKey(N.recv)).transaction(c=>c===null?ev:undefined,null,false)
-   .then(r=>{if(!r.committed&&NET===N){N.pend=null;if(S&&N.live){ui();kick()}}}).catch(()=>{if(NET===N){N.pend=null;if(S&&N.live){ui();kick()}}}),
+   .then(r=>{if(!r.committed&&NET===N){N.pend=null;dieWait=0;if(S&&N.live){ui();kick()}}}).catch(()=>{if(NET===N){N.pend=null;dieWait=0;if(S&&N.live){ui();kick()}}}),
   // se fue: salió a propósito, o lleva más de 15 s sin internet
   gone(p){if(!(S&&S.pl[p]&&S.pl[p].type==='human'))return false;const s=N.seats[p];if(!s||s.left)return true;return s.on===false&&!!N.offSince[p]&&Date.now()-N.offSince[p]>15000},
   // el que mueve la compu: el primero conectado con la app abierta (si todos la tienen escondida, el primero conectado)
@@ -81499,7 +81512,7 @@ function netStart(){
  const act=[0,1,2,3].filter(i=>pl[i].type!=='off');
  if(act.length<2){const msg='Tienen que jugar por lo menos 2. Espera a otro o pon la compu.';if(S){toast('Faltan jugadores',msg);showWin(true)}else{$('#lbMsg').className='';$('#lbMsg').textContent=msg}return}
  NET.ref.update({started:true,over:null});
- NET.send({t:'start',g:NET.g+1,pl,turn:act[Math.floor(Math.random()*act.length)],exact:!!opts.exact});
+ NET.send({t:'start',g:NET.g+1,pl,turn:act[Math.floor(Math.random()*act.length)],exact:true});
 }
 function leaveNet(){
  if(!NET)return;const N=NET;NET=null;store('ptc-net',null);
